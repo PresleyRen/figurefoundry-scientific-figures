@@ -58,6 +58,26 @@ class DiagramTests(unittest.TestCase):
         self.assertTrue(feedback.find(f"{SVG}path").get("stroke-dasharray"))
         self.assertTrue(all(label["font_pt"] == 8 for label in report["labels"]))
 
+    def test_native_arrows_and_positioned_labels(self):
+        spec = simple_spec()
+        spec["arrow_mode"] = "native"
+        spec["edges"][0].update(kind="bidirectional", label="data", label_position=[40, 55])
+        spec["edges"][1]["kind"] = "undirected"
+        out = self.folder / "native.svg"
+        render_diagram(spec, out)
+        root = ET.parse(out).getroot()
+        self.assertFalse(root.findall(f".//{SVG}marker"))
+        for kind, count in (("bidirectional", 2), ("feedback", 1), ("undirected", 0)):
+            edge = root.find(f".//{SVG}g[@data-kind='{kind}']")
+            self.assertEqual(len(edge.findall(f"{SVG}polygon")), count)
+            self.assertIsNone(edge.find(f"{SVG}path").get("marker-end"))
+        label = root.find(f".//{SVG}text[@aria-label='data']")
+        self.assertEqual(float(label.get("x")), 40)
+        self.assertAlmostEqual(float(label.find(f"{SVG}tspan").get("y")), 55, delta=2)
+        spec["edges"][0]["label_position"] = [0, 0]
+        with self.assertRaisesRegex(ValueError, "label box"):
+            render_diagram(spec, out)
+
     def test_chinese_and_xml_sensitive_labels_round_trip(self):
         spec = simple_spec()
         spec["nodes"][0]["label"] = "样品 <A> & B\n实验数据"

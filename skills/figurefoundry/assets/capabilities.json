@@ -305,7 +305,7 @@
     },
     {
       "id": "FF-DIAGRAM-01",
-      "name": "原生节点、分组、反馈和机制图",
+      "name": "原生节点、分组、反馈、显式边标签位置和机制图",
       "status": "native",
       "module": "scripts/ff_diagram.py",
       "reference": "references/diagram-spec.md",

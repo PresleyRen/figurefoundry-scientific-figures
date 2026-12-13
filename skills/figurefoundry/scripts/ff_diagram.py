@@ -210,6 +210,9 @@ def render_diagram(spec: dict, output: Path) -> dict:
     auxiliary_font_pt = max(7.0, min_font_pt)
     auxiliary_font_mm = auxiliary_font_pt * PT_MM
     title = _xml_text(spec.get("title", ""), "title")
+    arrow_mode = spec.get("arrow_mode", "marker")
+    if not isinstance(arrow_mode, str) or arrow_mode not in {"marker", "native"}:
+        raise ValueError("arrow_mode must be marker or native")
     raw_nodes = spec.get("nodes")
     raw_edges = spec.get("edges", [])
     raw_groups = spec.get("groups", [])
@@ -259,11 +262,12 @@ def render_diagram(spec: dict, output: Path) -> dict:
     })
     _element(root, "title", id="figure-title").text = title or "Scientific diagram"
     _element(root, "desc").text = "Native editable vector diagram; connections follow the supplied specification. Dashed directed edges indicate feedback."
-    definitions = _element(root, "defs")
-    arrow = _element(definitions, "marker", id="edge-arrow", markerWidth="4", markerHeight="4", refX="3.5", refY="2", orient="auto", markerUnits="strokeWidth", viewBox="0 0 4 4")
-    _element(arrow, "path", d="M 0 0 L 4 2 L 0 4 Z", fill="#516172")
-    arrow_start = _element(definitions, "marker", id="edge-arrow-start", markerWidth="4", markerHeight="4", refX="0.5", refY="2", orient="auto", markerUnits="strokeWidth", viewBox="0 0 4 4")
-    _element(arrow_start, "path", d="M 4 0 L 0 2 L 4 4 Z", fill="#516172")
+    if arrow_mode == "marker":
+        definitions = _element(root, "defs")
+        arrow = _element(definitions, "marker", id="edge-arrow", markerWidth="4", markerHeight="4", refX="3.5", refY="2", orient="auto", markerUnits="strokeWidth", viewBox="0 0 4 4")
+        _element(arrow, "path", d="M 0 0 L 4 2 L 0 4 Z", fill="#516172")
+        arrow_start = _element(definitions, "marker", id="edge-arrow-start", markerWidth="4", markerHeight="4", refX="0.5", refY="2", orient="auto", markerUnits="strokeWidth", viewBox="0 0 4 4")
+        _element(arrow_start, "path", d="M 4 0 L 0 2 L 4 4 Z", fill="#516172")
     group_layer = _element(root, "g", id="diagram-groups")
     group_ids = set()
     for index, item in enumerate(raw_groups):
@@ -326,11 +330,38 @@ def render_diagram(spec: dict, output: Path) -> dict:
         group.set("data-kind", kind)
         _element(group, "title").text = f"{edge['source']} → {edge['target']} ({kind})"
         path = _element(group, "path", d=path_data, fill="none", stroke="#516172", stroke_width="0.38", stroke_linejoin="round", stroke_dasharray="1.5 1" if kind == "feedback" else None)
-        if kind != "undirected":
-            path.set("marker-end", "url(#edge-arrow)")
-        if kind == "bidirectional":
-            path.set("marker-start", "url(#edge-arrow-start)")
+        if arrow_mode == "marker":
+            if kind != "undirected":
+                path.set("marker-end", "url(#edge-arrow)")
+            if kind == "bidirectional":
+                path.set("marker-start", "url(#edge-arrow-start)")
+        else:
+            ends = [(points[-1], reversed(points[:-1]), "end")] if kind != "undirected" else []
+            if kind == "bidirectional":
+                ends.append((points[0], iter(points[1:]), "start"))
+            for tip, neighbors, side in ends:
+                previous = next((p for p in neighbors if math.dist(tip, p) > 1e-9), None)
+                if previous is None:
+                    raise ValueError("A native arrow needs a nonzero end segment")
+                dx, dy = tip[0] - previous[0], tip[1] - previous[1]
+                distance = math.hypot(dx, dy)
+                ux, uy = dx / distance, dy / distance
+                length = min(1.52, distance * .5)
+                half_width = length * .5
+                base = (tip[0] - length * ux, tip[1] - length * uy)
+                triangle = [tip, (base[0] - half_width * uy, base[1] + half_width * ux),
+                            (base[0] + half_width * uy, base[1] - half_width * ux)]
+                _element(group, "polygon", id=f"{edge_id}-arrow-{side}",
+                         points=" ".join(f"{_fmt(x)},{_fmt(y)}" for x, y in triangle), fill="#516172")
         label = edge.get("label") or ("feedback" if kind == "feedback" else "")
+        if "label_position" in edge:
+            position = edge["label_position"]
+            if not label or not isinstance(position, (list, tuple)) or len(position) != 2:
+                raise ValueError("label_position requires a nonempty label and [x, y] coordinates")
+            label_x = _number(position[0], "label x", nonnegative=True)
+            label_y = _number(position[1], "label y", nonnegative=True)
+            if label_x > width or label_y > height:
+                raise ValueError("Edge label position extends outside the canvas")
         if label:
             max_width = min(55.0, width - 6)
             lines = _wrap(label, max_width, auxiliary_font_mm)
@@ -338,8 +369,13 @@ def render_diagram(spec: dict, output: Path) -> dict:
             label_h = auxiliary_font_mm * (1 + (len(lines) - 1) * 1.28) + 1.2
             if label_w > width - 2 or label_h > height - 2:
                 raise ValueError("Edge label cannot fit the figure canvas")
-            label_x = min(max(label_x, label_w / 2 + 1), width - label_w / 2 - 1)
-            label_y = min(max(label_y, label_h / 2 + 1), height - label_h / 2 - 1)
+            if "label_position" in edge:
+                if not (label_w / 2 + 1 <= label_x <= width - label_w / 2 - 1
+                        and label_h / 2 + 1 <= label_y <= height - label_h / 2 - 1):
+                    raise ValueError("Explicit edge label box extends outside the canvas")
+            else:
+                label_x = min(max(label_x, label_w / 2 + 1), width - label_w / 2 - 1)
+                label_y = min(max(label_y, label_h / 2 + 1), height - label_h / 2 - 1)
             label_group = _element(label_layer, "g", id=f"{edge_id}-label")
             _element(label_group, "rect", x=_fmt(label_x - label_w / 2), y=_fmt(label_y - label_h / 2), width=_fmt(label_w), height=_fmt(label_h), rx="0.8", fill="white", opacity="0.96")
             _label(label_group, label, label_x, label_y, label_w - 1.5, label_h,

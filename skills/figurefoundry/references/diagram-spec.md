@@ -36,7 +36,9 @@ The skill may design coordinates from the supplied topology before rendering.
 | Node color | Optional `fill`: `#RGB`, `#RRGGBB` or a supported basic solid color |
 | Edge | Valid node IDs in `source`, `target`; optional `label` |
 | Edge kind | `forward`, `feedback`, `undirected`, `bidirectional` |
+| Arrow export | Page-level `arrow_mode`: `marker` (default) or `native` (editable polygons at segment ends). Use native when the downstream converter drops SVG markers; inspect both SVG and the composed PDF. |
 | Edge routing | Optional `points`: intermediate `[[x,y],...]`; anchors fit source/target boundaries |
+| Edge label placement | Optional `label_position: [x,y]`, in mm at the label-box centre; requires a label. Invalid coordinates or a box extending outside the page fail rather than silently moving the label. |
 | Group | Optional `groups` array: `id`, `label`, `x`, `y`, `width`, `height`, `fill` |
 
 Forward edges are directed; feedback edges are dashed and labeled. Automatic
@@ -60,3 +62,8 @@ To revise, edit JSON labels/coordinates/topology and rerun. Ordinary SVG editors
 can edit its labels, shape geometry and colors. Keep JSON as the reproducible
 master for scientific topology. See `svg-contract.md` for final composition and
 editability validation.
+
+For routed evidence paths, position labels on separate visible segments before
+shrinking text. The optional label_position changes label placement only; keep
+the edge, direction and evidence unchanged. Inspect crossings that could be
+mistaken for junctions; explicit placement is not collision detection.

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import matplotlib as mpl
 
-from ff_data import clean_json
+from ff_json import clean_json
 from ff_svg import audit_svg
 
 VERSION = "1.1.0"
